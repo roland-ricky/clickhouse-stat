@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clickhouse-table-inspector"
+version = "0.1.0"
+description = "Inspect physical layout and metadata of large ClickHouse tables."
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [
+  { name = "Roland", email = "roland_ricky@outlook.com" },
+]
+keywords = ["clickhouse", "database", "observability", "metadata"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+]
+
+[project.scripts]
+clickhouse-table-inspector = "clickhouse_stat.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["clickhouse_stat*"]
