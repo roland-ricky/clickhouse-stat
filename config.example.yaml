@@ -1,0 +1,27 @@
+# Example configuration file for ClickHouse Table Inspector.
+#
+# Copy this file to ``config.yaml`` and adjust the values for your
+# environment. Secrets such as passwords should always be provided via
+# environment variables and not stored in this file.
+
+host: 127.0.0.1
+port: 9000
+user: readonly
+# Name of the environment variable that contains the actual password.
+password_env_var: CLICKHOUSE_PASSWORD
+
+# Optional database and table to inspect. These are only examples; replace
+# them with real objects from your own ClickHouse installation.
+database: analytics
+table: big_analytics_table
+
+# Whether to use TLS when talking to ClickHouse.
+secure: false
+
+# Generic timeouts in seconds.
+connect_timeout: 10
+send_receive_timeout: 30
+
+# Driver-specific settings can be added here.
+settings:
+  max_block_size: 1000000
