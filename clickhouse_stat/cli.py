@@ -7,7 +7,8 @@ from typing import Any, Mapping
 
 from .config import ClickHouseConnectionConfig, load_connection_config
 from .client import ClickHouseClient
-from .metadata_queries import get_table_overview
+from .metadata_queries import get_active_parts, get_table_overview
+from .analysis import compute_basic_stats
 
 
 def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
@@ -121,6 +122,54 @@ def _cmd_overview(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_analyze(args: argparse.Namespace) -> int:
+    config = _build_connection_config(args)
+
+    if not config.database or not config.table:
+        raise SystemExit(
+            "Both database and table must be specified via CLI, environment "
+            "variables or the configuration file."
+        )
+
+    client = ClickHouseClient(config)
+    try:
+        parts = get_active_parts(
+            client,
+            database=config.database,
+            table=config.table,
+        )
+    finally:
+        client.close()
+
+    if not parts:
+        print("No active parts found for the selected table.")
+        return 0
+
+    stats = compute_basic_stats(parts)
+
+    print(f"Total rows (active parts): {stats.total_rows:,}")
+    gib_total = stats.total_bytes_on_disk / (1024 ** 3)
+    print(
+        "Total bytes on disk (active parts): "
+        f"{stats.total_bytes_on_disk:,} ({gib_total:.2f} GiB)"
+    )
+    print(f"Total parts: {stats.total_parts}")
+
+    print("\nTop partitions by size on disk:")
+    header = f"{'Partition':20} {'Rows':>16} {'Bytes on disk':>18} {'Parts':>8}"
+    print(header)
+    print("-" * len(header))
+    for partition in stats.partitions[:10]:
+        print(
+            f"{partition.name:20} "
+            f"{partition.rows:16,} "
+            f"{partition.bytes_on_disk:18,} "
+            f"{partition.parts:8}"
+        )
+
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="clickhouse-table-inspector",
@@ -145,6 +194,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_connection_arguments(overview_parser)
     overview_parser.set_defaults(func=_cmd_overview)
+
+    # Aggregate view over parts.
+    analyze_parser = subparsers.add_parser(
+        "analyze",
+        help="Compute basic statistics from system.parts for a table.",
+    )
+    _add_connection_arguments(analyze_parser)
+    analyze_parser.set_defaults(func=_cmd_analyze)
 
     return parser
 
