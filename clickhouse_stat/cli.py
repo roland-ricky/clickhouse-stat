@@ -8,7 +8,7 @@ from typing import Any, Mapping
 from .config import ClickHouseConnectionConfig, load_connection_config
 from .client import ClickHouseClient
 from .metadata_queries import get_active_parts, get_table_overview
-from .analysis import compute_basic_stats
+from .analysis import build_health_report
 
 
 def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
@@ -145,7 +145,8 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
         print("No active parts found for the selected table.")
         return 0
 
-    stats = compute_basic_stats(parts)
+    report = build_health_report(parts)
+    stats = report.stats
 
     print(f"Total rows (active parts): {stats.total_rows:,}")
     gib_total = stats.total_bytes_on_disk / (1024 ** 3)
@@ -166,6 +167,13 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
             f"{partition.bytes_on_disk:18,} "
             f"{partition.parts:8}"
         )
+
+    if report.issues:
+        print("\nHealth indicators:")
+        for issue in report.issues:
+            print(f"- [{issue.level.upper()}] {issue.message}")
+    else:
+        print("\nNo obvious health issues detected from system.parts metadata.")
 
     return 0
 
@@ -198,7 +206,7 @@ def build_parser() -> argparse.ArgumentParser:
     # Aggregate view over parts.
     analyze_parser = subparsers.add_parser(
         "analyze",
-        help="Compute basic statistics from system.parts for a table.",
+        help="Compute statistics and health indicators from system.parts.",
     )
     _add_connection_arguments(analyze_parser)
     analyze_parser.set_defaults(func=_cmd_analyze)

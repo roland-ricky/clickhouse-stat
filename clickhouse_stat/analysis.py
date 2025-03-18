@@ -1,4 +1,4 @@
-"""Derive high-level statistics from ClickHouse metadata.
+"""Derive high-level statistics and health indicators from ClickHouse metadata.
 
 The functions in this module work with objects returned from
 :mod:`clickhouse_stat.metadata_queries` and never touch business data
@@ -8,7 +8,7 @@ stored inside user tables.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Mapping
+from typing import Iterable, List
 
 from .metadata_queries import PartInfo
 
@@ -35,6 +35,26 @@ class TableBasicStats:
     total_data_uncompressed_bytes: int
     total_parts: int
     partitions: list[PartitionStats]
+
+
+@dataclass
+class HealthIssue:
+    """A single health indicator for a table.
+
+    ``level`` is one of ``info``, ``warning`` or ``critical``.
+    """
+
+    level: str
+    code: str
+    message: str
+
+
+@dataclass
+class TableHealthReport:
+    """Combined view of basic statistics and derived health indicators."""
+
+    stats: TableBasicStats
+    issues: list[HealthIssue]
 
 
 def compute_basic_stats(parts: Iterable[PartInfo]) -> TableBasicStats:
@@ -84,3 +104,72 @@ def compute_basic_stats(parts: Iterable[PartInfo]) -> TableBasicStats:
         total_parts=sum(p.parts for p in per_partition.values()),
         partitions=partitions_sorted,
     )
+
+
+def build_health_report(parts: Iterable[PartInfo]) -> TableHealthReport:
+    """Derive a :class:`TableHealthReport` from part metadata.
+
+    The heuristics here are intentionally simple but highlight common
+    operational issues such as excessive numbers of parts or heavily
+    skewed partitions.
+    """
+
+    stats = compute_basic_stats(parts)
+    issues: List[HealthIssue] = []
+
+    if stats.total_parts > 5000:
+        issues.append(
+            HealthIssue(
+                level="warning",
+                code="too_many_parts",
+                message=(
+                    "Table has more than 5,000 active parts; this can increase "
+                    "query overhead and indicates that merges may be lagging."
+                ),
+            )
+        )
+
+    for partition in stats.partitions:
+        if partition.parts > 1000:
+            issues.append(
+                HealthIssue(
+                    level="warning",
+                    code="partition_many_parts",
+                    message=(
+                        f"Partition {partition.name!r} has {partition.parts} active "
+                        "parts; consider reviewing partitioning or running OPTIMIZE."
+                    ),
+                )
+            )
+
+    if stats.total_parts > 0 and stats.total_bytes_on_disk > 0:
+        avg_part_size = stats.total_bytes_on_disk / stats.total_parts
+        # Rough heuristic: anything below 32 MiB is likely to be inefficient.
+        if avg_part_size < 32 * 1024 * 1024:
+            issues.append(
+                HealthIssue(
+                    level="info",
+                    code="small_average_part_size",
+                    message=(
+                        "Average part size is below 32 MiB; many small parts can "
+                        "increase overhead and degrade performance."
+                    ),
+                )
+            )
+
+    if stats.partitions and stats.total_bytes_on_disk > 0:
+        heaviest = stats.partitions[0]
+        share = heaviest.bytes_on_disk / stats.total_bytes_on_disk
+        if share > 0.5:
+            issues.append(
+                HealthIssue(
+                    level="info",
+                    code="partition_size_skew",
+                    message=(
+                        f"Partition {heaviest.name!r} accounts for more than 50% "
+                        "of the table's on-disk size; this may indicate data skew."
+                    ),
+                )
+            )
+
+    return TableHealthReport(stats=stats, issues=issues)
