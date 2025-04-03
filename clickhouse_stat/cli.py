@@ -9,6 +9,12 @@ from .config import ClickHouseConnectionConfig, load_connection_config
 from .client import ClickHouseClient
 from .metadata_queries import get_active_parts, get_table_overview
 from .analysis import build_health_report
+from .render import (
+    render_health_report_json,
+    render_health_report_table,
+    render_overview_json,
+    render_overview_table,
+)
 
 
 def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
@@ -62,6 +68,15 @@ def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_output_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--format",
+        choices=("table", "json"),
+        default="table",
+        help="Output format (default: table).",
+    )
+
+
 def _connection_overrides_from_args(args: argparse.Namespace) -> Mapping[str, Any]:
     keys = [
         "host",
@@ -107,17 +122,10 @@ def _cmd_overview(args: argparse.Namespace) -> int:
     finally:
         client.close()
 
-    print(f"Table: {overview.database}.{overview.table}")
-    print(f"Engine: {overview.engine}")
-    if overview.uuid:
-        print(f"UUID: {overview.uuid}")
-    if overview.comment:
-        print(f"Comment: {overview.comment}")
-    if overview.rows is not None:
-        print(f"Rows (active parts): {overview.rows:,}")
-    if overview.bytes_on_disk is not None:
-        gib = overview.bytes_on_disk / (1024 ** 3)
-        print(f"Bytes on disk (active parts): {overview.bytes_on_disk:,} ({gib:.2f} GiB)")
+    if args.format == "json":
+        render_overview_json(overview)
+    else:
+        render_overview_table(overview)
 
     return 0
 
@@ -146,34 +154,11 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
         return 0
 
     report = build_health_report(parts)
-    stats = report.stats
 
-    print(f"Total rows (active parts): {stats.total_rows:,}")
-    gib_total = stats.total_bytes_on_disk / (1024 ** 3)
-    print(
-        "Total bytes on disk (active parts): "
-        f"{stats.total_bytes_on_disk:,} ({gib_total:.2f} GiB)"
-    )
-    print(f"Total parts: {stats.total_parts}")
-
-    print("\nTop partitions by size on disk:")
-    header = f"{'Partition':20} {'Rows':>16} {'Bytes on disk':>18} {'Parts':>8}"
-    print(header)
-    print("-" * len(header))
-    for partition in stats.partitions[:10]:
-        print(
-            f"{partition.name:20} "
-            f"{partition.rows:16,} "
-            f"{partition.bytes_on_disk:18,} "
-            f"{partition.parts:8}"
-        )
-
-    if report.issues:
-        print("\nHealth indicators:")
-        for issue in report.issues:
-            print(f"- [{issue.level.upper()}] {issue.message}")
+    if args.format == "json":
+        render_health_report_json(report)
     else:
-        print("\nNo obvious health issues detected from system.parts metadata.")
+        render_health_report_table(report)
 
     return 0
 
@@ -201,6 +186,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Show basic metadata about a table from system tables.",
     )
     _add_connection_arguments(overview_parser)
+    _add_output_arguments(overview_parser)
     overview_parser.set_defaults(func=_cmd_overview)
 
     # Aggregate view over parts.
@@ -209,6 +195,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Compute statistics and health indicators from system.parts.",
     )
     _add_connection_arguments(analyze_parser)
+    _add_output_arguments(analyze_parser)
     analyze_parser.set_defaults(func=_cmd_analyze)
 
     return parser
