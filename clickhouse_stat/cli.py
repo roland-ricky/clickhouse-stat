@@ -7,7 +7,12 @@ from typing import Any, Mapping
 
 from .config import ClickHouseConnectionConfig, load_connection_config
 from .client import ClickHouseClient
-from .metadata_queries import get_active_parts, get_table_overview
+from .metadata_queries import (
+    get_active_parts,
+    get_mutations_status,
+    get_ongoing_merges,
+    get_table_overview,
+)
 from .analysis import build_health_report
 from .render import (
     render_health_report_json,
@@ -74,6 +79,19 @@ def _add_output_arguments(parser: argparse.ArgumentParser) -> None:
         choices=("table", "json"),
         default="table",
         help="Output format (default: table).",
+    )
+
+
+def _add_activity_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--include-merges",
+        action="store_true",
+        help="Include current merge activity from system.merges.",
+    )
+    parser.add_argument(
+        "--include-mutations",
+        action="store_true",
+        help="Include mutation status from system.mutations.",
     )
 
 
@@ -146,6 +164,18 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
             database=config.database,
             table=config.table,
         )
+        merges = (
+            get_ongoing_merges(client, database=config.database, table=config.table)
+            if args.include_merges
+            else []
+        )
+        mutations = (
+            get_mutations_status(
+                client, database=config.database, table=config.table
+            )
+            if args.include_mutations
+            else []
+        )
     finally:
         client.close()
 
@@ -156,9 +186,9 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     report = build_health_report(parts)
 
     if args.format == "json":
-        render_health_report_json(report)
+        render_health_report_json(report, merges=merges, mutations=mutations)
     else:
-        render_health_report_table(report)
+        render_health_report_table(report, merges=merges, mutations=mutations)
 
     return 0
 
@@ -196,6 +226,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_connection_arguments(analyze_parser)
     _add_output_arguments(analyze_parser)
+    _add_activity_flags(analyze_parser)
     analyze_parser.set_defaults(func=_cmd_analyze)
 
     return parser

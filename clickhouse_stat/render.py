@@ -7,13 +7,12 @@ integration with other tools.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
-from typing import Any, Iterable, Mapping, TextIO
+from typing import Any, Iterable, Mapping, Sequence, TextIO
 
 import sys
 
 from .analysis import TableHealthReport
-from .metadata_queries import TableOverview
+from .metadata_queries import MergeStatus, MutationStatus, TableOverview
 
 
 def _print(line: str, *, file: TextIO | None = None) -> None:
@@ -58,8 +57,14 @@ def render_overview_json(overview: TableOverview, *, file: TextIO | None = None)
     file.write("\n")
 
 
-def render_health_report_table(report: TableHealthReport, *, file: TextIO | None = None) -> None:
-    """Render :class:`TableHealthReport` in a text table format."""
+def render_health_report_table(
+    report: TableHealthReport,
+    merges: Sequence[MergeStatus] | None = None,
+    mutations: Sequence[MutationStatus] | None = None,
+    *,
+    file: TextIO | None = None,
+) -> None:
+    """Render :class:`TableHealthReport` and optional system activity in text."""
 
     stats = report.stats
 
@@ -93,9 +98,43 @@ def render_health_report_table(report: TableHealthReport, *, file: TextIO | None
     else:
         _print("\nNo obvious health issues detected from system.parts metadata.", file=file)
 
+    if merges:
+        _print("\nOngoing merges (system.merges):", file=file)
+        header = f"{'Result part':40} {'Elapsed(s)':>12} {'Progress':>10} {'Parts':>8}"
+        _print(header, file=file)
+        _print("-" * len(header), file=file)
+        for merge in merges:
+            _print(
+                f"{merge.result_part_name:40} "
+                f"{merge.elapsed:12.1f} "
+                f"{merge.progress:10.2%} "
+                f"{merge.num_parts:8}",
+                file=file,
+            )
 
-def render_health_report_json(report: TableHealthReport, *, file: TextIO | None = None) -> None:
-    """Render :class:`TableHealthReport` as a JSON document."""
+    if mutations:
+        _print("\nMutations (system.mutations):", file=file)
+        header = f"{'Mutation ID':30} {'Done':>6} {'Parts done':>12} {'Parts to do':>12}"
+        _print(header, file=file)
+        _print("-" * len(header), file=file)
+        for mut in mutations:
+            _print(
+                f"{mut.mutation_id:30} "
+                f"{str(mut.is_done):>6} "
+                f"{mut.parts_done:12} "
+                f"{mut.parts_to_do:12}",
+                file=file,
+            )
+
+
+def render_health_report_json(
+    report: TableHealthReport,
+    merges: Sequence[MergeStatus] | None = None,
+    mutations: Sequence[MutationStatus] | None = None,
+    *,
+    file: TextIO | None = None,
+) -> None:
+    """Render :class:`TableHealthReport` and activity as a JSON document."""
 
     stats = report.stats
 
@@ -127,6 +166,36 @@ def render_health_report_json(report: TableHealthReport, *, file: TextIO | None 
             for issue in report.issues
         ],
     }
+
+    if merges is not None:
+        payload = dict(payload)
+        payload["merges"] = [
+            {
+                "database": m.database,
+                "table": m.table,
+                "elapsed": m.elapsed,
+                "progress": m.progress,
+                "num_parts": m.num_parts,
+                "result_part_name": m.result_part_name,
+            }
+            for m in merges
+        ]
+
+    if mutations is not None:
+        payload = dict(payload)
+        payload["mutations"] = [
+            {
+                "database": m.database,
+                "table": m.table,
+                "mutation_id": m.mutation_id,
+                "command": m.command,
+                "create_time": m.create_time.isoformat(),
+                "is_done": m.is_done,
+                "parts_to_do": m.parts_to_do,
+                "parts_done": m.parts_done,
+            }
+            for m in mutations
+        ]
 
     if file is None:
         file = sys.stdout
