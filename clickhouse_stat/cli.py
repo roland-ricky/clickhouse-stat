@@ -21,6 +21,11 @@ from .render import (
     render_overview_table,
 )
 
+_MISSING_TABLE_MSG = (
+    "Both database and table must be specified via CLI, environment variables "
+    "or the configuration file."
+)
+
 
 def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
@@ -121,14 +126,14 @@ def _build_connection_config(args: argparse.Namespace) -> ClickHouseConnectionCo
     return load_connection_config(cli_overrides=overrides, config_path=args.config_path)
 
 
+def _require_table_selection(config: ClickHouseConnectionConfig) -> None:
+    if not config.database or not config.table:
+        raise SystemExit(_MISSING_TABLE_MSG)
+
+
 def _cmd_overview(args: argparse.Namespace) -> int:
     config = _build_connection_config(args)
-
-    if not config.database or not config.table:
-        raise SystemExit(
-            "Both database and table must be specified via CLI, environment "
-            "variables or the configuration file."
-        )
+    _require_table_selection(config)
 
     client = ClickHouseClient(config)
     try:
@@ -150,12 +155,7 @@ def _cmd_overview(args: argparse.Namespace) -> int:
 
 def _cmd_analyze(args: argparse.Namespace) -> int:
     config = _build_connection_config(args)
-
-    if not config.database or not config.table:
-        raise SystemExit(
-            "Both database and table must be specified via CLI, environment "
-            "variables or the configuration file."
-        )
+    _require_table_selection(config)
 
     client = ClickHouseClient(config)
     try:
