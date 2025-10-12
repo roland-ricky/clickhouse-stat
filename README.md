@@ -63,8 +63,29 @@ clickhouse-table-inspector analyze \
 ```
 
 To obtain a JSON document instead of human-readable text, add
-`--format json` to the command.
+`--format json` to the command. Additional flags are available to include
+information about ongoing merges and mutations.
 
 For convenience, the repository also contains a small shell script in
 `scripts/run_analysis.sh` that wires common environment variables into a
 call to the CLI.
+
+## Architecture overview
+
+The project is intentionally small and organised into a few focused modules:
+
+- `clickhouse_stat.config` – reads connection settings from the command line,
+  environment variables and optional YAML files
+- `clickhouse_stat.client` – wraps `clickhouse_driver.Client` and applies
+  configuration consistently
+- `clickhouse_stat.metadata_queries` – houses all SQL that touches
+  `system.tables`, `system.parts`, `system.merges` and `system.mutations`
+- `clickhouse_stat.analysis` – derives aggregate statistics and simple health
+  indicators from metadata
+- `clickhouse_stat.render` – turns analysis results into either a plain text
+  report or JSON document
+- `clickhouse_stat.cli` – command line entrypoint and argument parsing
+
+This layout makes it straightforward to extend the tool with additional
+checks or different output formats while keeping each layer focused on a
+single responsibility.
