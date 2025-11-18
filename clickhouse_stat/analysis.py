@@ -117,20 +117,22 @@ def build_health_report(parts: Iterable[PartInfo]) -> TableHealthReport:
     stats = compute_basic_stats(parts)
     issues: List[HealthIssue] = []
 
-    if stats.total_parts > 5000:
+    # A few thousand parts already tend to put measurable pressure on merges
+    # and query planning.
+    if stats.total_parts > 3000:
         issues.append(
             HealthIssue(
                 level="warning",
                 code="too_many_parts",
                 message=(
-                    "Table has more than 5,000 active parts; this can increase "
-                    "query overhead and indicates that merges may be lagging."
+                    "Table has more than 3,000 active parts; this increases "
+                    "query overhead and suggests that merges may be lagging."
                 ),
             )
         )
 
     for partition in stats.partitions:
-        if partition.parts > 1000:
+        if partition.parts > 800:
             issues.append(
                 HealthIssue(
                     level="warning",
@@ -144,6 +146,7 @@ def build_health_report(parts: Iterable[PartInfo]) -> TableHealthReport:
 
     if stats.total_parts > 0 and stats.total_bytes_on_disk > 0:
         avg_part_size = stats.total_bytes_on_disk / stats.total_parts
+        avg_part_size_mb = avg_part_size / (1024 * 1024)
         # Rough heuristic: anything below 32 MiB is likely to be inefficient.
         if avg_part_size < 32 * 1024 * 1024:
             issues.append(
@@ -151,7 +154,8 @@ def build_health_report(parts: Iterable[PartInfo]) -> TableHealthReport:
                     level="info",
                     code="small_average_part_size",
                     message=(
-                        "Average part size is below 32 MiB; many small parts can "
+                        "Average part size is below 32 MiB "
+                        f"(~{avg_part_size_mb:.1f} MiB); many small parts can "
                         "increase overhead and degrade performance."
                     ),
                 )
